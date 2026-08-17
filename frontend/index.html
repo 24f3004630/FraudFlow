@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>FraudFlow — UPI Mule Detection Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #131a22; --border: #24313d;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #4f9dff;
+    --danger: #ff5c6c; --safe: #38d996;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); padding: 32px;
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  p.subtitle { color: var(--muted); margin-top: 0; margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: 380px 1fr; gap: 24px; align-items: start; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px;
+  }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input {
+    width: 100%; padding: 9px 10px; background: #0e141b; border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 14px;
+  }
+  button {
+    margin-top: 18px; width: 100%; padding: 11px; border: none; border-radius: 8px;
+    background: var(--accent); color: white; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.1); }
+  .result-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .badge {
+    padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 13px;
+  }
+  .badge.flagged { background: rgba(255,92,108,0.15); color: var(--danger); border: 1px solid var(--danger); }
+  .badge.safe { background: rgba(56,217,150,0.15); color: var(--safe); border: 1px solid var(--safe); }
+  .prob { font-size: 34px; font-weight: 700; }
+  .feature-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .feature-row:last-child { border-bottom: none; }
+  .feature-name { color: var(--text); }
+  .feature-val { color: var(--muted); font-size: 12px; }
+  .contribution { font-weight: 600; }
+  .contribution.pos { color: var(--danger); }
+  .contribution.neg { color: var(--safe); }
+  .bar-track { flex: 1; height: 6px; background: #1c2530; border-radius: 3px; margin: 0 12px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; }
+  .empty-state { color: var(--muted); font-size: 14px; text-align: center; padding: 60px 0; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 10px; }
+  code { background: #0e141b; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>FraudFlow</h1>
+  <p class="subtitle">Real-time UPI mule-account detection · XGBoost + NetworkX + SHAP</p>
+
+  <div class="grid">
+    <div class="panel">
+      <label>Sender account ID <span style="color:var(--muted)">(try <code>ACC00435</code>)</span></label>
+      <input id="sender" value="ACC00435" />
+      <label>Receiver account ID</label>
+      <input id="receiver" value="ACC01110" />
+      <label>Amount (₹)</label>
+      <input id="amount" type="number" value="45000" />
+      <label>Timestamp</label>
+      <input id="timestamp" type="datetime-local" value="2026-05-10T02:15" />
+      <button onclick="scoreTransaction()">Score Transaction</button>
+      <div id="error" class="error"></div>
+      <p style="font-size:11px;color:var(--muted);margin-top:16px;">
+        API must be running: <code>uvicorn src.api:app --port 8000</code><br/>
+        This page calls <code>http://127.0.0.1:8000/score</code>
+      </p>
+    </div>
+
+    <div class="panel" id="results">
+      <div class="empty-state">Score a transaction to see the fraud probability and SHAP explanation here.</div>
+    </div>
+  </div>
+
+<script>
+const API_URL = "http://127.0.0.1:8000/score";
+
+async function scoreTransaction() {
+  const errorEl = document.getElementById("error");
+  errorEl.textContent = "";
+  const body = {
+    sender_id: document.getElementById("sender").value,
+    receiver_id: document.getElementById("receiver").value,
+    amount: parseFloat(document.getElementById("amount").value),
+    timestamp: document.getElementById("timestamp").value + ":00",
+  };
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Request failed");
+    }
+    const data = await res.json();
+    renderResults(data);
+  } catch (e) {
+    errorEl.textContent = e.message;
+  }
+}
+
+function renderResults(data) {
+  const el = document.getElementById("results");
+  const pct = (data.fraud_probability * 100).toFixed(1);
+  const maxAbs = Math.max(...data.top_contributing_features.map(f => Math.abs(f.shap_contribution)));
+
+  const rows = data.top_contributing_features.map(f => {
+    const isPos = f.shap_contribution > 0;
+    const widthPct = (Math.abs(f.shap_contribution) / maxAbs) * 100;
+    return `
+      <div class="feature-row">
+        <div style="flex:0 0 160px;">
+          <div class="feature-name">${f.feature}</div>
+          <div class="feature-val">value: ${f.value}</div>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${widthPct}%; background:${isPos ? 'var(--danger)' : 'var(--safe)'}"></div>
+        </div>
+        <div class="contribution ${isPos ? 'pos' : 'neg'}">${isPos ? '+' : ''}${f.shap_contribution.toFixed(3)}</div>
+      </div>`;
+  }).join("");
+
+  el.innerHTML = `
+    <div class="result-header">
+      <div class="prob">${pct}%</div>
+      <span class="badge ${data.flagged ? 'flagged' : 'safe'}">${data.flagged ? 'FLAGGED' : 'CLEAR'}</span>
+      <span style="color:var(--muted); font-size:12px;">threshold: ${data.threshold_used}</span>
+    </div>
+    <div style="font-size:13px; color:var(--muted); margin-bottom:18px;">
+      Top SHAP contributors to this prediction:
+    </div>
+    ${rows}
+  `;
+}
+</script>
+</body>
+</html>

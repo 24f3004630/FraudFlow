@@ -1,0 +1,36 @@
+{
+  "base_value": 1.9877243041992188,
+  "predicted_logit_sum": 12.45008373260498,
+  "top_contributing_features": [
+    {
+      "feature": "amount",
+      "value": 77284.47,
+      "shap_contribution": 5.956727504730225,
+      "effect": "increased fraud probability"
+    },
+    {
+      "feature": "amount_zscore",
+      "value": 171.99855746049874,
+      "shap_contribution": 1.8278480768203735,
+      "effect": "increased fraud probability"
+    },
+    {
+      "feature": "community_size",
+      "value": 27.0,
+      "shap_contribution": 1.06448233127594,
+      "effect": "increased fraud probability"
+    },
+    {
+      "feature": "pass_through_ratio",
+      "value": 0.6526500772439608,
+      "shap_contribution": 0.5431420207023621,
+      "effect": "increased fraud probability"
+    },
+    {
+      "feature": "sage_emb_0",
+      "value": 0.3849506442632636,
+      "shap_contribution": 0.3001793920993805,
+      "effect": "increased fraud probability"
+    }
+  ]
+}
